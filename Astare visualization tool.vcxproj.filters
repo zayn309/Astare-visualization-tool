@@ -32,6 +32,9 @@
     <ClInclude Include="pathFinder.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Toolbar.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="heuristicFunction.h">
       <Filter>Header Files</Filter>
     </ClInclude>

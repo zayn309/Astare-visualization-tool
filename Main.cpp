@@ -7,6 +7,7 @@
 #include "Grid.h"
 #include "Node.h"
 #include "pathFinder.h"
+#include "Toolbar.h"
 
 SDL_Color WHITE     = { 255, 255, 255, 255 };
 SDL_Color RED       = { 255, 0, 0, 255 };
@@ -24,11 +25,19 @@ bool operator==(const SDL_Color& a, const SDL_Color& b) {
 }
 
 
+const int ROWS = 50;
+const int WIDTH = 800;
+const int TOOLBAR_HEIGHT = 40;
+
+// Same order as the finders in main.
+Toolbar toolbar({ 0, WIDTH, WIDTH, TOOLBAR_HEIGHT }, { "A*", "BFS", "DFS", "DIJKSTRA", "GREEDY" });
+
 void drawScreen(SDL_Renderer* renderer, Grid<Node>& grid) {
 
     SDL_SetRenderDrawColor(renderer, WHITE.r, WHITE.g, WHITE.b, WHITE.a);
     SDL_RenderClear(renderer);
     grid.draw(renderer);
+    toolbar.draw(renderer);
     SDL_RenderPresent(renderer);
 
 }
@@ -47,10 +56,13 @@ Node* getNodeAt(Grid<Node>& grid, int x, int y) {
     return node->is_modifiable() ? node : NULL;
 }
 
-void updateTitle(SDL_Window* window, const Astar& astar, const Grid<Node>& grid) {
-    std::string title = "A* algorithm visualizer | Heuristic: ";
-    title += usable_heuristic(astar.h, grid.is_diagonal())->name();
-    title += grid.is_diagonal() ? " | Diagonal moves: on" : " | Diagonal moves: off";
+void updateTitle(SDL_Window* window, const PathFinder& finder, const heuristicFunction* heuristic) {
+    std::string title = "Pathfinding visualizer | ";
+    title += finder.name();
+    if (finder.uses_heuristic()) {
+        title += " | Heuristic: ";
+        title += heuristic->name();
+    }
     SDL_SetWindowTitle(window, title.c_str());
 }
 
@@ -65,10 +77,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    const int ROWS = 50;
-    const int WIDTH = 800;
-
-    SDL_Window* window = SDL_CreateWindow("A* algorithm visualizer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIDTH, WIDTH, 0);
+    SDL_Window* window = SDL_CreateWindow("Pathfinding visualizer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIDTH, WIDTH + TOOLBAR_HEIGHT, 0);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, 0) : NULL;
     if (!renderer) {
         std::cerr << "Could not create the window: " << SDL_GetError() << std::endl;
@@ -81,13 +90,21 @@ int main(int argc, char* argv[]) {
     Node* start = NULL;
     Node* end = NULL;
 
-    manhattan_distance manhattan;
     euclidean_distance euclidean;
     diagonal_distance diagonal;
 
-    Astar astar(&manhattan);
+    const heuristicFunction* heuristic = &diagonal;
 
-    updateTitle(window, astar, grid);
+    Astar astar(heuristic);
+    BreadthFirst bfs;
+    DepthFirst dfs;
+    Dijkstra dijkstra;
+    GreedyBestFirst greedy(heuristic);
+
+    PathFinder* finders[] = { &astar, &bfs, &dfs, &dijkstra, &greedy };
+    PathFinder* finder = finders[0];
+
+    updateTitle(window, *finder, heuristic);
     drawScreen(renderer, grid);
 
     SDL_Event event;
@@ -115,22 +132,18 @@ int main(int argc, char* argv[]) {
                     end = NULL;
                     is_drawing = false;
                     break;
-                case SDLK_LSHIFT:
-                    grid.toggle_diagonal();
-                    break;
-                case SDLK_m:
-                    astar.h = &manhattan;
-                    break;
                 case SDLK_e:
-                    astar.h = &euclidean;
+                    heuristic = &euclidean;
                     break;
                 case SDLK_d:
-                    astar.h = &diagonal;
+                    heuristic = &diagonal;
                     break;
                 case SDLK_SPACE:
                     if (start && end) {
                         grid.prepare_search();
-                        astar.Run(start, end, grid, renderer, &drawScreen);
+                        astar.h = heuristic;
+                        greedy.h = heuristic;
+                        finder->Run(start, end, grid, renderer, &drawScreen);
 
                         // Ignore keys and clicks made during the search.
                         SDL_PumpEvents();
@@ -140,12 +153,20 @@ int main(int argc, char* argv[]) {
                     }
                     break;
                 }
-                updateTitle(window, astar, grid);
+                updateTitle(window, *finder, heuristic);
             }
             else if (event.type == SDL_MOUSEBUTTONDOWN) {
                 node = getNodeAt(grid, event.button.x, event.button.y);
+                int button = toolbar.button_at(event.button.x, event.button.y);
 
-                if (event.button.button == SDL_BUTTON_LEFT && !is_resetting) {
+                if (button >= 0) {
+                    if (event.button.button == SDL_BUTTON_LEFT) {
+                        finder = finders[button];
+                        toolbar.select(button);
+                        updateTitle(window, *finder, heuristic);
+                    }
+                }
+                else if (event.button.button == SDL_BUTTON_LEFT && !is_resetting) {
                     // Start and end need their own click, so dragging after
                     // placing one of them never places anything else.
                     if (start && end) {

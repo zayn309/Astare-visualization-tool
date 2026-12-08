@@ -13,10 +13,21 @@ A* Algorithm Pathfinding Simulator: This interactive tool lets you simulate the 
 | Right click / drag | Erase |
 | Space | Run the search |
 | C | Clear the grid |
-| Left Shift | Turn diagonal moves on / off |
-| M / E / D | Manhattan / Euclidean / Diagonal heuristic |
+| Buttons below the grid | Choose the algorithm |
+| D / E | Diagonal / Euclidean heuristic (A* and Greedy only) |
 
-Manhattan overestimates when diagonal moves are on, so the Diagonal heuristic is used instead. The window title shows the one in use.
+Diagonal moves are always on.
+
+# algorithms
+| Algorithm | Shortest path? | How it searches |
+|---|---|---|
+| A* | Yes | Distance so far + estimated distance left |
+| BFS | Not always | Level by level, finds the fewest steps |
+| DFS | No | Follows one route until stuck, then backtracks |
+| Dijkstra | Yes | Distance so far, in all directions |
+| Greedy Best-First | No | Estimated distance left only |
+
+Switching algorithm keeps the maze, so you can compare them on the same one.
 
 # build
 Open the `.sln` in Visual Studio and choose **x64**, or use CMake with MinGW-w64 (64-bit):

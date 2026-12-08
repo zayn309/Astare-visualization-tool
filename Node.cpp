@@ -116,19 +116,17 @@ void Node::update_neighbors(Grid<Node>& grid) {
         }
     }
 
-    if (grid.is_diagonal()) {
-        // Skip a diagonal move if it would squeeze between two walls.
-        auto add_diagonal = [this](Node* node, Node* side1, Node* side2) {
-            if (!node->is_barrier() && !(side1->is_barrier() && side2->is_barrier())) {
-                neighbors.push_back(node);
-            }
-        };
+    // Skip a diagonal move if it would squeeze between two walls.
+    auto add_diagonal = [this](Node* node, Node* side1, Node* side2) {
+        if (!node->is_barrier() && !(side1->is_barrier() && side2->is_barrier())) {
+            neighbors.push_back(node);
+        }
+    };
 
-        add_diagonal(grid[row + 1][col + 1], down, right);
-        add_diagonal(grid[row - 1][col + 1], up, right);
-        add_diagonal(grid[row + 1][col - 1], down, left);
-        add_diagonal(grid[row - 1][col - 1], up, left);
-    }
+    add_diagonal(grid[row + 1][col + 1], down, right);
+    add_diagonal(grid[row - 1][col + 1], up, right);
+    add_diagonal(grid[row + 1][col - 1], down, left);
+    add_diagonal(grid[row - 1][col - 1], up, left);
 }
 
 

@@ -13,7 +13,6 @@ private:
     int rows;
     int width;
     int gap;
-    bool diagonal = false;
 
     void drawGridLines(SDL_Renderer* renderer) {
 
@@ -83,14 +82,6 @@ public:
 
     int get_width() {
         return this->width;
-    }
-
-    bool is_diagonal() const {
-        return this->diagonal;
-    }
-
-    void toggle_diagonal() {
-        this->diagonal = !this->diagonal;
     }
 
     // Clears the previous search (walls, start and end stay) and updates the
