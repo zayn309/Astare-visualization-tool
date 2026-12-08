@@ -2,86 +2,109 @@
 #include "Node.h"
 #include "heuristicFunction.h"
 #include <unordered_map>
-#include <queue>
 #include <functional>
-#include <set>
+#include <queue>
+#include <vector>
 
-using std::priority_queue;
+typedef void (*DrawFunction)(SDL_Renderer*, Grid<Node>&);
 
 class PathFinder {
-private:
-
 public:
-    heuristicFunction* h = NULL;
+    virtual ~PathFinder() = default;
 
-    PathFinder(heuristicFunction* h = NULL) {
-        this->h = h;
-    }
-
-    void reconstruct_path(std::unordered_map<Node*, Node*>& came_from, Node* current, Node* start, Grid<Node> grid, SDL_Renderer* renderer, void (*drawScreen)(SDL_Renderer*, Grid<Node>)) {
+    void reconstruct_path(std::unordered_map<Node*, Node*>& came_from, Node* current, Node* start, Grid<Node>& grid, SDL_Renderer* renderer, DrawFunction drawScreen) {
         while (came_from.count(current)) {
             current = came_from[current];
             if (current != start)
                 current->make_path();
 
-            (*drawScreen)(renderer, grid);
+            drawScreen(renderer, grid);
         }
     }
 
-    virtual bool Run(Node* start_node, Node* end_node, Grid<Node>& grid, SDL_Renderer* renderer, void (*drawScreen)(SDL_Renderer*, Grid<Node>)) = 0;
+    // Returns true if a path was found. Call grid.prepare_search() first.
+    virtual bool Run(Node* start_node, Node* end_node, Grid<Node>& grid, SDL_Renderer* renderer, DrawFunction drawScreen) = 0;
 
+protected:
+    // True if the user closed the window. The quit event stays in the queue so
+    // the main loop can shut down normally.
+    static bool quit_requested() {
+        SDL_PumpEvents();
+        return SDL_HasEvent(SDL_QUIT) == SDL_TRUE;
+    }
 
+    // Cost of moving between two neighboring nodes.
+    static double step_cost(Node* from, Node* to) {
+        SDL_Point a = from->get_pos();
+        SDL_Point b = to->get_pos();
+        return (a.x != b.x && a.y != b.y) ? DIAGONAL_COST : 1.0;
+    }
 };
 
-class Astar:public PathFinder  {
+class Astar : public PathFinder {
+private:
+    // Keeps its own copy of the score: changing a node's F_score while the node
+    // is in the queue would break the queue's ordering.
+    struct QueueEntry {
+        double F_score;
+        Node* node;
+
+        bool operator>(const QueueEntry& other) const {
+            return F_score > other.F_score;
+        }
+    };
+
 public:
+    const heuristicFunction* h;
 
-    Astar(heuristicFunction* h = NULL) : PathFinder(h) {}
+    Astar(const heuristicFunction* h) : h(h) {}
 
-    bool Run(Node* start_node, Node* end_node, Grid<Node>& grid, SDL_Renderer* renderer, void (*drawScreen)(SDL_Renderer*, Grid<Node>)) {
+    bool Run(Node* start_node, Node* end_node, Grid<Node>& grid, SDL_Renderer* renderer, DrawFunction drawScreen) override {
+        // Ignores differences that are only floating point rounding.
+        const double EPSILON = 1e-9;
+
+        const heuristicFunction* heuristic = usable_heuristic(h, grid.is_diagonal());
+
         start_node->G_score = 0;
+        start_node->F_score = heuristic->calc(start_node->get_pos(), end_node->get_pos());
 
-        start_node->F_score = this->h->calc(start_node->get_pos(), end_node->get_pos());
-
-        std::priority_queue<Node*, std::vector<Node*>, std::function<bool(Node*, Node*)>> pq([](Node* n1, Node* n2) { return n1->F_score > n2->F_score; });
-        pq.push(start_node);
+        std::priority_queue<QueueEntry, std::vector<QueueEntry>, std::greater<QueueEntry>> pq;
+        pq.push({ start_node->F_score, start_node });
 
         std::unordered_map<Node*, Node*> parent_map;
 
-        std::set<Node*>pq_hash;
-        pq_hash.insert(start_node);
-
-        SDL_Event event;
-
         while (!pq.empty()) {
 
-            SDL_PollEvent(&event);
-            if (event.type == SDL_QUIT) {
-                exit(1);
+            if (quit_requested()) {
+                return false;
             }
 
-            Node* curr_node = pq.top();
+            QueueEntry entry = pq.top();
             pq.pop();
-            pq_hash.erase(curr_node);
+
+            Node* curr_node = entry.node;
+
+            // A better route to this node was found after this entry was added.
+            if (entry.F_score > curr_node->F_score) {
+                continue;
+            }
 
             if (curr_node == end_node) {
-                curr_node = parent_map[curr_node];
                 reconstruct_path(parent_map, curr_node, start_node, grid, renderer, drawScreen);
                 return true;
             }
 
             for (Node* neighbor : curr_node->get_neighbors()) {
 
-                double tentative_G_score = curr_node->G_score + 1;
+                double tentative_G_score = curr_node->G_score + step_cost(curr_node, neighbor);
 
-                if (tentative_G_score < neighbor->G_score) {
+                if (tentative_G_score + EPSILON < neighbor->G_score) {
                     parent_map[neighbor] = curr_node;
                     neighbor->G_score = tentative_G_score;
-                    neighbor->F_score = tentative_G_score + this->h->calc(neighbor->get_pos(), end_node->get_pos());
+                    neighbor->F_score = tentative_G_score + heuristic->calc(neighbor->get_pos(), end_node->get_pos());
+                    pq.push({ neighbor->F_score, neighbor });
 
-                    if (!pq_hash.count(neighbor)) {
-                        pq.push(neighbor);
-                        pq_hash.insert(neighbor);
+                    if (neighbor != end_node) {
                         neighbor->make_open();
                     }
                 }
@@ -91,7 +114,7 @@ public:
                 curr_node->make_closed();
             }
 
-            (*drawScreen)(renderer, grid);
+            drawScreen(renderer, grid);
 
             SDL_Delay(5);
         }
