@@ -29,7 +29,6 @@ private:
     std::vector<Node*> neighbors;
     int total_rows;
     bool modifiable;
-    bool diagnol;
 
 public:
     double G_score;
@@ -42,7 +41,7 @@ public:
 
     bool is_modifiable();
 
-    bool is_open();
+    bool is_open() const;
 
     bool is_closed() const;
 
@@ -52,11 +51,14 @@ public:
 
     bool is_end() const;
 
+    bool is_path() const;
+
     void make_unmodifiable();
 
     void reset();
 
-    void activate_diagnol_moves();
+    // Removes search colors and scores, keeps walls, start and end.
+    void clear_search();
 
     void make_start();
 
@@ -72,7 +74,7 @@ public:
 
     void draw(SDL_Renderer* renderer) const;
 
-    void update_neighbors(Grid<Node> grid);
+    void update_neighbors(Grid<Node>& grid);
 
     std::vector<Node*>& get_neighbors();
 

@@ -1,5 +1,7 @@
 #include "Node.h"
 
+#include <limits>
+
 Node::Node(int row, int col, int width, int total_rows)
 {
 
@@ -11,10 +13,9 @@ Node::Node(int row, int col, int width, int total_rows)
     this->neighbors.resize(0);
     this->width = width;
     this->total_rows = total_rows;
-    this->G_score = INT_MAX;
-    this->F_score = INT_MAX;
+    this->G_score = std::numeric_limits<double>::infinity();
+    this->F_score = std::numeric_limits<double>::infinity();
     this->modifiable = true;
-    this->diagnol = false;
 
 }
 
@@ -26,7 +27,7 @@ SDL_Point Node::get_pos()
 bool Node::is_modifiable() {
     return this->modifiable;
 }    
-bool Node::is_open() {
+bool Node::is_open() const {
     return this->color == GREEN;
 }    
 bool Node::is_closed() const {
@@ -44,6 +45,11 @@ bool Node::is_start() const {
 bool Node::is_end() const {
     return this->color == PURPLE;
 }
+
+bool Node::is_path() const {
+    return this->color == TURQUOISE;
+}
+
 void Node::make_unmodifiable() {
     this->modifiable = false;
 }
@@ -52,9 +58,13 @@ void Node::reset() {
     this->color = WHITE;
 }
 
-void Node::activate_diagnol_moves()
+void Node::clear_search()
 {
-    this->diagnol = true;
+    this->G_score = std::numeric_limits<double>::infinity();
+    this->F_score = std::numeric_limits<double>::infinity();
+    if (this->is_open() || this->is_closed() || this->is_path()) {
+        this->reset();
+    }
 }
 
 
@@ -88,43 +98,35 @@ void Node::draw(SDL_Renderer* renderer) const {
     SDL_RenderFillRect(renderer, &rect);
 }
 
-void Node::update_neighbors(Grid<Node> grid) {
+void Node::update_neighbors(Grid<Node>& grid) {
     neighbors.clear();
-    if (!this->is_barrier()) {
+    if (this->is_barrier()) {
+        return;
+    }
 
-        if (!grid[row + 1][col]->is_barrier()) { // DOWN
-            neighbors.push_back(grid[row + 1][col]);
-        }
+    // The border is always a barrier, so these are never out of bounds.
+    Node* down = grid[row + 1][col];
+    Node* up = grid[row - 1][col];
+    Node* right = grid[row][col + 1];
+    Node* left = grid[row][col - 1];
 
-        if (!grid[row - 1][col]->is_barrier()) { // UP
-            neighbors.push_back(grid[row - 1][col]);
-        }
-
-        if (!grid[row][col + 1]->is_barrier()) { // RIGHT
-            neighbors.push_back(grid[row][col + 1]);
-        }
-
-        if (!grid[row][col - 1]->is_barrier()) { // LEFT
-            neighbors.push_back(grid[row][col - 1]);
-        }
-        if (this->diagnol) {
-            if (!grid[row + 1][col + 1]->is_barrier()) { // DOWN RIGHT
-                neighbors.push_back(grid[row + 1][col + 1]);
-            }
-
-            if (!grid[row - 1][col + 1]->is_barrier()) { // UP RIGHT
-                neighbors.push_back(grid[row - 1][col + 1]);
-            }
-
-            if (!grid[row + 1][col - 1]->is_barrier()) { // DOWN LEFT
-                neighbors.push_back(grid[row + 1][col - 1]);
-            }
-
-            if (!grid[row - 1][col - 1]->is_barrier()) { // UP LEFT
-                neighbors.push_back(grid[row - 1][col - 1]);
-            }
+    for (Node* node : { down, up, right, left }) {
+        if (!node->is_barrier()) {
+            neighbors.push_back(node);
         }
     }
+
+    // Skip a diagonal move if it would squeeze between two walls.
+    auto add_diagonal = [this](Node* node, Node* side1, Node* side2) {
+        if (!node->is_barrier() && !(side1->is_barrier() && side2->is_barrier())) {
+            neighbors.push_back(node);
+        }
+    };
+
+    add_diagonal(grid[row + 1][col + 1], down, right);
+    add_diagonal(grid[row - 1][col + 1], up, right);
+    add_diagonal(grid[row + 1][col - 1], down, left);
+    add_diagonal(grid[row - 1][col - 1], up, left);
 }
 
 

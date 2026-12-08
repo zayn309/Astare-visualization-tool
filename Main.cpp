@@ -1,24 +1,13 @@
 #include <iostream>
-#include <vector>
-#include <Windows.h>
-
-#include <queue>
+#include <string>
 
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
-#include <unordered_set>
-#include <unordered_map>
-#include <functional>
-#include <map>
-#include <set>
 
 #include "Grid.h"
 #include "Node.h"
 #include "pathFinder.h"
-
-using std::cout;
-using std::endl;
-using std::priority_queue;
+#include "Toolbar.h"
 
 SDL_Color WHITE     = { 255, 255, 255, 255 };
 SDL_Color RED       = { 255, 0, 0, 255 };
@@ -36,47 +25,87 @@ bool operator==(const SDL_Color& a, const SDL_Color& b) {
 }
 
 
-void drawScreen(SDL_Renderer* renderer, Grid<Node> grid) {
+const int ROWS = 50;
+const int WIDTH = 800;
+const int TOOLBAR_HEIGHT = 40;
+
+// Same order as the finders in main.
+Toolbar toolbar({ 0, WIDTH, WIDTH, TOOLBAR_HEIGHT }, { "A*", "BFS", "DFS", "DIJKSTRA", "GREEDY" });
+
+void drawScreen(SDL_Renderer* renderer, Grid<Node>& grid) {
 
     SDL_SetRenderDrawColor(renderer, WHITE.r, WHITE.g, WHITE.b, WHITE.a);
     SDL_RenderClear(renderer);
     grid.draw(renderer);
+    toolbar.draw(renderer);
     SDL_RenderPresent(renderer);
 
 }
 
-SDL_Point getClickedPosOnGrid(SDL_Point pos, int rows, int width) {
-    int gap = int(floor(width / rows));
+// Returns the node under the mouse, or NULL if there is none that can be changed.
+Node* getNodeAt(Grid<Node>& grid, int x, int y) {
+    int gap = grid.get_width() / grid.get_rows();
+    int row = x / gap;
+    int col = y / gap;
 
-    int row = int(floor(pos.x / gap));
-    int col = int(floor(pos.y / gap));
+    if (x < 0 || y < 0 || row >= grid.get_rows() || col >= grid.get_rows()) {
+        return NULL;
+    }
 
-    return { row,col };
+    Node* node = grid[row][col];
+    return node->is_modifiable() ? node : NULL;
+}
+
+void updateTitle(SDL_Window* window, const PathFinder& finder, const heuristicFunction* heuristic) {
+    std::string title = "Pathfinding visualizer | ";
+    title += finder.name();
+    if (finder.uses_heuristic()) {
+        title += " | Heuristic: ";
+        title += heuristic->name();
+    }
+    SDL_SetWindowTitle(window, title.c_str());
 }
 
 
 int main(int argc, char* argv[]) {
+    (void)argc;
+    (void)argv;
+
     SDL_SetMainReady();
-    SDL_Init(SDL_INIT_VIDEO);
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        std::cerr << "Could not start SDL: " << SDL_GetError() << std::endl;
+        return 1;
+    }
 
-    const unsigned int ROWS = 50;
-    const unsigned int WIDTH = 800;
-
+    SDL_Window* window = SDL_CreateWindow("Pathfinding visualizer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIDTH, WIDTH + TOOLBAR_HEIGHT, 0);
+    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, 0) : NULL;
+    if (!renderer) {
+        std::cerr << "Could not create the window: " << SDL_GetError() << std::endl;
+        SDL_Quit();
+        return 1;
+    }
 
     Grid<Node> grid(ROWS, WIDTH);
-
-    
-
-    SDL_Window* window = SDL_CreateWindow("A* algorithm visualizer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIDTH, WIDTH,0);
-    SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, 0);
 
     Node* start = NULL;
     Node* end = NULL;
 
-    heuristicFunction* h = new manhattan_distance();
+    euclidean_distance euclidean;
+    diagonal_distance diagonal;
 
-    PathFinder* astar = new Astar(h);
+    const heuristicFunction* heuristic = &diagonal;
 
+    Astar astar(heuristic);
+    BreadthFirst bfs;
+    DepthFirst dfs;
+    Dijkstra dijkstra;
+    GreedyBestFirst greedy(heuristic);
+
+    PathFinder* finders[] = { &astar, &bfs, &dfs, &dijkstra, &greedy };
+    PathFinder* finder = finders[0];
+
+    updateTitle(window, *finder, heuristic);
+    drawScreen(renderer, grid);
 
     SDL_Event event;
 
@@ -85,102 +114,101 @@ int main(int argc, char* argv[]) {
     bool is_drawing = false;
     bool is_resetting = false;
 
+    // Wait for input instead of redrawing all the time.
+    while (!quit && SDL_WaitEvent(&event)) {
 
-    while (!quit) {
+        do {
+            // The node to draw on or erase because of this event, if any.
+            Node* node = NULL;
 
-        while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT) {
                 quit = true;
             }
-
-            if (event.type == SDL_KEYDOWN) {
-                if (event.key.keysym.sym == SDLK_c){
+            else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
+                switch (event.key.keysym.sym) {
+                case SDLK_c:
                     grid.reset();
                     start = NULL;
                     end = NULL;
-                }
-                if (event.key.keysym.sym == SDLK_LSHIFT) {
-                    grid.set_diagnol();
-                }
-                if (event.key.keysym.sym == SDLK_e)
-                {
-                    h = new manhattan_distance();
-                    astar = new Astar(h);
-                }
-                if (event.key.keysym.sym == SDLK_e) {
-                    h = new euclidean_distance();
-                    astar = new Astar(h );
-                }
-                
-                if (event.key.keysym.sym == SDLK_d) {
-                    h = new diagonal_distance();
-                    astar = new Astar(h);
-                }
-                if (event.key.keysym.sym == SDLK_SPACE && start && end) {
-                    grid.set_neighbors();
-                    astar->Run(start, end, grid, renderer, &drawScreen);
-                }
-            }
+                    is_drawing = false;
+                    break;
+                case SDLK_e:
+                    heuristic = &euclidean;
+                    break;
+                case SDLK_d:
+                    heuristic = &diagonal;
+                    break;
+                case SDLK_SPACE:
+                    if (start && end) {
+                        grid.prepare_search();
+                        astar.h = heuristic;
+                        greedy.h = heuristic;
+                        finder->Run(start, end, grid, renderer, &drawScreen);
 
-            if (event.type == SDL_MOUSEBUTTONDOWN) {
-                if (event.button.button == SDL_BUTTON_RIGHT && !is_drawing) {
+                        // Ignore keys and clicks made during the search.
+                        SDL_PumpEvents();
+                        SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);
+                        is_drawing = false;
+                        is_resetting = false;
+                    }
+                    break;
+                }
+                updateTitle(window, *finder, heuristic);
+            }
+            else if (event.type == SDL_MOUSEBUTTONDOWN) {
+                node = getNodeAt(grid, event.button.x, event.button.y);
+                int button = toolbar.button_at(event.button.x, event.button.y);
+
+                if (button >= 0) {
+                    if (event.button.button == SDL_BUTTON_LEFT) {
+                        finder = finders[button];
+                        toolbar.select(button);
+                        updateTitle(window, *finder, heuristic);
+                    }
+                }
+                else if (event.button.button == SDL_BUTTON_LEFT && !is_resetting) {
+                    // Start and end need their own click, so dragging after
+                    // placing one of them never places anything else.
+                    if (start && end) {
+                        is_drawing = true;
+                    }
+                    else if (node && !start && node != end) {
+                        start = node;
+                        start->make_start();
+                    }
+                    else if (node && !end && node != start) {
+                        end = node;
+                        end->make_end();
+                    }
+                }
+                else if (event.button.button == SDL_BUTTON_RIGHT && !is_drawing) {
                     is_resetting = true;
                 }
             }
             else if (event.type == SDL_MOUSEBUTTONUP) {
-                if (event.button.button == SDL_BUTTON_RIGHT) {
-                    is_resetting = false;
-                }
-            }
-
-            if (event.type == SDL_MOUSEBUTTONDOWN) {
-                if (event.button.button == SDL_BUTTON_LEFT && !is_resetting) {
-                    is_drawing = true;
-                }
-            }
-
-            else if (event.type == SDL_MOUSEBUTTONUP) {
                 if (event.button.button == SDL_BUTTON_LEFT) {
                     is_drawing = false;
                 }
-            }
-
-            if (is_drawing || is_resetting) {
-                int x = event.motion.x;
-                int y = event.motion.y;
-
-                SDL_Point pos = getClickedPosOnGrid({ x,y }, ROWS, WIDTH);
-                if (pos.x >= 0 && pos.x < ROWS && pos.y >= 0 && pos.y < ROWS) {
-                    Node* node = grid[pos.x][pos.y];
-                    if (!node->is_modifiable()) {
-                        continue;
-                    }
-                    if (is_drawing) {
-                        if (!start && node != end) {
-                            start = node;
-                            start->make_start();
-                        }
-                        else if (!end && node != start) {
-                            end = node;
-                            end->make_end();
-                        }
-                        else if (node != start && node != end) {
-                            node->make_barrier();
-                        }
-                    }
-                    if (is_resetting) {
-                        node->reset();
-                        if (node == start)
-                            start = NULL;
-                        else if (node == end)
-                            end = NULL;
-
-                    }
-
+                else if (event.button.button == SDL_BUTTON_RIGHT) {
+                    is_resetting = false;
                 }
             }
+            else if (event.type == SDL_MOUSEMOTION) {
+                node = getNodeAt(grid, event.motion.x, event.motion.y);
+            }
 
-        }
+            if (node && is_drawing && node != start && node != end) {
+                node->make_barrier();
+            }
+            else if (node && is_resetting) {
+                node->reset();
+                if (node == start)
+                    start = NULL;
+                else if (node == end)
+                    end = NULL;
+            }
+
+        } while (!quit && SDL_PollEvent(&event));
 
         drawScreen(renderer, grid);
 
